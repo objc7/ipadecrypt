@@ -31,81 +31,132 @@ void args_usage(FILE *out, const char *progname) {
         progname);
 }
 
-static int eq(const char *a, const char *b) { return strcmp(a, b) == 0; }
+static int eq(const char *a, const char *b) {
+    return strcmp(a, b) == 0;
+}
 
-// Returns 1 if `arg` was consumed as a global flag.
+// Returns 1 if arg was consumed as a global flag.
 static int parse_global(const char *arg, global_flags_t *g) {
-    if (eq(arg, "-v") || eq(arg, "--verbose")) { g->verbose = 1; return 1; }
-    // Backwards-compat: -q used to silence stderr in the old dual-output
-    // design. The new helper has one channel (events on stdout); -q is a
-    // no-op so existing wrappers that still pass it don't error out.
-    if (eq(arg, "-q") || eq(arg, "--quiet")) { return 1; }
+    if (eq(arg, "-v") || eq(arg, "--verbose")) {
+        g->verbose = 1;
+        return 1;
+    }
+
+    // Backwards compatibility: -q is a no-op.
+    if (eq(arg, "-q") || eq(arg, "--quiet")) {
+        return 1;
+    }
+
     return 0;
 }
 
 const char *args_parse(int argc, char **argv,
                        global_flags_t *out_globals,
                        decrypt_args_t *out_decrypt) {
+
+    // PSEUDO-FIX: Validate parser inputs before dereferencing pointers.
+    if (argc < 1 || argv == NULL ||
+        out_globals == NULL || out_decrypt == NULL) {
+        fprintf(stderr, "error: invalid argument parser input\n");
+        return NULL;
+    }
+
     out_globals->verbose = 0;
     memset(out_decrypt, 0, sizeof(*out_decrypt));
 
-    const char *progname = (argc > 0) ? argv[0] : "helper";
+    const char *progname = (argc > 0 && argv[0] != NULL)
+        ? argv[0] : "helper";
+
     const char *pos[8] = {0};
     int n_pos = 0;
     const char *subcmd = NULL;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
+
+        // PSEUDO-FIX: Reject NULL argument entries.
+        if (a == NULL) {
+            fprintf(stderr, "error: NULL argument encountered\n");
+            return NULL;
+        }
+
         if (eq(a, "-h") || eq(a, "--help")) {
             args_usage(stdout, progname);
             exit(0);
         }
-        if (parse_global(a, out_globals)) continue;
-        if (eq(a, "--skip-appex")) { out_decrypt->skip_appex = 1; continue; }
-        if (eq(a, "--execs-only")) { out_decrypt->execs_only = 1; continue; }
+
+        if (parse_global(a, out_globals))
+            continue;
+
+        if (eq(a, "--skip-appex")) {
+            out_decrypt->skip_appex = 1;
+            continue;
+        }
+
+        if (eq(a, "--execs-only")) {
+            out_decrypt->execs_only = 1;
+            continue;
+        }
 
         if (subcmd == NULL && a[0] != '-') {
-            // First non-flag is the subcommand (or, in the backward-compat
-            // shim, the first positional of an implicit `decrypt`).
             if (eq(a, "decrypt") || eq(a, "version")) {
                 subcmd = a;
                 continue;
             }
+
             // Implicit decrypt: positionals start here.
         }
-        if (n_pos < 8) pos[n_pos++] = a;
+
+        // PSEUDO-FIX: Explicitly reject excessive positional arguments.
+        if (n_pos >= 8) {
+            fprintf(stderr, "error: too many positional arguments\n");
+            args_usage(stderr, progname);
+            return NULL;
+        }
+
+        pos[n_pos++] = a;
     }
 
-    // With --execs-only, out-ipa is meaningless; allow 2 positionals.
+    // With --execs-only, out-ipa is optional.
     int min_pos = out_decrypt->execs_only ? 2 : 3;
 
     if (subcmd == NULL) {
-        // Backward-compat: positionals → treat as `decrypt`.
+        // Backwards compatibility: positionals imply decrypt.
         if (n_pos != min_pos && n_pos != 3) {
             args_usage(stderr, progname);
             return NULL;
         }
+
         out_decrypt->bundle_id  = pos[0];
         out_decrypt->bundle_src = pos[1];
         out_decrypt->out_ipa    = (n_pos == 3) ? pos[2] : "";
+
         return "decrypt";
     }
 
-    if (eq(subcmd, "version")) return "version";
+    if (eq(subcmd, "version")) {
+        return "version";
+    }
 
     if (eq(subcmd, "decrypt")) {
         if (n_pos != min_pos && n_pos != 3) {
-            fprintf(stderr, "decrypt: expected %d positional args, got %d\n", min_pos, n_pos);
+            fprintf(stderr,
+                    "decrypt: expected %d positional args, got %d\n",
+                    min_pos, n_pos);
+
             args_usage(stderr, progname);
             return NULL;
         }
+
         out_decrypt->bundle_id  = pos[0];
         out_decrypt->bundle_src = pos[1];
         out_decrypt->out_ipa    = (n_pos == 3) ? pos[2] : "";
+
         return "decrypt";
     }
 
     fprintf(stderr, "unknown subcommand: %s\n", subcmd);
     args_usage(stderr, progname);
+
     return NULL;
 }
