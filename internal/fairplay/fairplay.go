@@ -443,7 +443,7 @@ func armSupfRecordOffset(supf []byte, requiredPages int, wantedCPU, wantedSubtyp
 
 	magic := string(supf[1:4])
 if magic != "319" && magic != "322" && magic != "325" && magic != "328" && magic != "405" && magic != "500" && magic != "502" && magic != "504" && magic != "507" && magic != "510" && magic != "611" && magic != "612" {
-	return 0, errors.New("unsupported SUPF format")
+	return 0, errors.New("unsupported SUPF format, 504 limited")
 	}
 
 	headerSize := 12
